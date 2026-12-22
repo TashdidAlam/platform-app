@@ -4,7 +4,7 @@ A small Orders API with a security pipeline around it. The app is simple on purp
 
 The AWS infrastructure lives in [platform-infra](https://github.com/TashdidAlam/platform-infra).
 
-**Status:** in progress. The app and the pull request checks are done. The signed release pipeline and the AWS deployment come next.
+**Status:** in progress. The app, the pull request checks and the signed release are done. The AWS deployment comes next.
 
 ## Run it locally
 
@@ -40,5 +40,16 @@ uv run pytest
 | Code scan | CodeQL | High or critical security alerts, or errors |
 | Secret scan | Gitleaks | Any secret in the Git history |
 | Dependency review | GitHub dependency review | A new dependency with a moderate or worse vulnerability |
+| Image build and scan | Docker, Syft, Grype | A container that does not start, or a critical vulnerability that has a fix |
 
 The merge rules are in [.github/rulesets/main.json](.github/rulesets/main.json). Actions and images are pinned to a commit SHA or digest, and Dependabot proposes the updates.
+
+## Release
+
+Every merge to `main` runs [release.yml](.github/workflows/release.yml):
+
+1. Build the image once, start it, write its SBOM with Syft and scan that with Grype. This job has no access to AWS.
+2. Push the same image to Amazon ECR, sign it with Cosign and attach the SBOM. The job logs in to AWS and Sigstore with short-lived GitHub tokens, so there are no stored keys.
+3. Verify the signature and the SBOM against this repository and workflow.
+
+Deployments use the image digest, not a tag.
