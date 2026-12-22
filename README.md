@@ -4,7 +4,7 @@ An order desk for a small shop, with a security pipeline around it. The point of
 
 The AWS infrastructure lives in [platform-infra](https://github.com/TashdidAlam/platform-infra).
 
-**Status:** in progress. The app, the pull request checks and the signed release are done. The AWS deployment comes next.
+**Status:** in progress. The app, the pull request checks, the signed release and the deployment are built.
 
 ## The app
 
@@ -63,4 +63,25 @@ Every merge to `main` runs [release.yml](.github/workflows/release.yml):
 2. Push the same image to Amazon ECR, sign it with Cosign and attach the SBOM. The job logs in to AWS and Sigstore with short-lived GitHub tokens, so there are no stored keys.
 3. Verify the signature and the SBOM against this repository and workflow.
 
-Deployments use the image digest, not a tag.
+## Deploy
+
+A release continues with [deploy.yml](.github/workflows/deploy.yml). Both environments get the same image digest:
+
+1. **Staging:** verify the signature, update the ECS service, check the running commit and place a test order.
+2. **ZAP scan:** a baseline scan of staging. A high-risk alert stops the pipeline.
+3. **Production:** waits for approval, then runs the same steps without the test order.
+
+If the new version fails its health check, ECS goes back to the previous one and the job fails.
+
+The AWS platform is switched off between sessions. A release then stops after signing. When the platform is back on, run the Deploy workflow by hand; it takes the newest release unless you give it a digest.
+
+## Blocked on purpose
+
+These pull requests show the checks at work. They are never merged.
+
+| Bad change | Blocked by |
+|---|---|
+| [User input in a shell command](https://github.com/TashdidAlam/platform-app/pull/2) | CodeQL |
+| [A package with known vulnerabilities](https://github.com/TashdidAlam/platform-app/pull/6) | Dependency review |
+| [A leaked AWS key](https://github.com/TashdidAlam/platform-app/pull/7) (fake) | Gitleaks |
+| [SSH open to the internet](https://github.com/TashdidAlam/platform-infra/pull/5) | Checkov and our own policy |

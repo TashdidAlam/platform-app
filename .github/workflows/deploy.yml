@@ -1,0 +1,107 @@
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      digest:
+        type: string
+        required: true
+    secrets:
+      AWS_ACCOUNT_ID:
+        required: true
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: Image digest; leave empty for the newest release
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    name: Staging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment:
+      name: staging
+      url: ${{ steps.deploy.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
+      digest: ${{ steps.deploy.outputs.digest }}
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/deploy
+        id: deploy
+        with:
+          account-id: ${{ secrets.AWS_ACCOUNT_ID }}
+          environment: staging
+          digest: ${{ inputs.digest }}
+      - name: Place a test order
+        if: steps.deploy.outputs.deployed == 'true'
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          post() { curl --silent --show-error --fail-with-body --header 'Content-Type: application/json' --data "$2" "$URL$1"; }
+          post /products/samples '{}' > /dev/null
+          post /products/CAB-C2/restock '{"quantity": 1}' > /dev/null
+          order=$(post /orders '{"customer": "Smoke test", "lines": [{"product_id": "CAB-C2", "quantity": 1}]}' | jq -r .id)
+          post "/orders/$order/status" '{"status": "packed"}' | jq --exit-status '.status == "packed"'
+
+  zap:
+    name: ZAP scan
+    needs: staging
+    if: needs.staging.outputs.deployed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Scan staging
+        env:
+          URL: ${{ needs.staging.outputs.url }}
+        run: |
+          mkdir --mode=777 report
+          docker run --rm --volume "$PWD/report:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
+            zap-baseline.py -t "$URL" -I -J zap.json -r zap.html
+      - name: Stop on high-risk alerts
+        run: |
+          jq -r '.site[].alerts[] | "- \(.riskdesc): \(.name)"' report/zap.json | sort | tee -a "$GITHUB_STEP_SUMMARY"
+          jq --exit-status '[.site[].alerts[] | select(.riskcode == "3")] | length == 0' report/zap.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zap-report
+          path: report
+
+  production:
+    name: Production
+    needs: [staging, zap]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/deploy
+        id: deploy
+        with:
+          account-id: ${{ secrets.AWS_ACCOUNT_ID }}
+          environment: production
+          digest: ${{ needs.staging.outputs.digest }}
