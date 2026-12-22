@@ -4,7 +4,7 @@ An order desk for a small shop, with a security pipeline around it. The point of
 
 The AWS infrastructure lives in [platform-infra](https://github.com/TashdidAlam/platform-infra).
 
-**Status:** in progress. The app, the pull request checks, the signed release and the deployment are built. Links to blocked bad changes come next.
+**Status:** in progress. The app, the pull request checks, the signed release and the deployment are built.
 
 ## The app
 
@@ -74,3 +74,14 @@ A release continues with [deploy.yml](.github/workflows/deploy.yml). Both enviro
 If the new version fails its health check, ECS goes back to the previous one and the job fails.
 
 The AWS platform is switched off between sessions. A release then stops after signing. When the platform is back on, run the Deploy workflow by hand; it takes the newest release unless you give it a digest.
+
+## Blocked on purpose
+
+These pull requests show the checks at work. They are never merged.
+
+| Bad change | Blocked by |
+|---|---|
+| [User input in a shell command](https://github.com/TashdidAlam/platform-app/pull/2) | CodeQL |
+| [A package with known vulnerabilities](https://github.com/TashdidAlam/platform-app/pull/6) | Dependency review |
+| [A leaked AWS key](https://github.com/TashdidAlam/platform-app/pull/7) (fake) | Gitleaks |
+| [SSH open to the internet](https://github.com/TashdidAlam/platform-infra/pull/5) | Checkov and our own policy |
