@@ -4,7 +4,13 @@ An order desk for a small shop, with a security pipeline around it. The point of
 
 The AWS infrastructure lives in [platform-infra](https://github.com/TashdidAlam/platform-infra).
 
-**Status:** in progress. The app, the pull request checks, the signed release and the deployment are built.
+**Status:** complete. The [first full run](https://github.com/TashdidAlam/platform-app/actions/runs/51144310283) took one commit through staging, a ZAP scan and an approval to production. The AWS environment is only switched on when needed.
+
+```mermaid
+flowchart LR
+  PR["Pull request<br/>5 checks"] --> B["Build once<br/>SBOM + scan"] --> S["Push to ECR<br/>+ sign"]
+  S --> ST["Staging<br/>verify, deploy, test"] --> Z["ZAP scan"] --> G{"Approval"} --> P["Production<br/>same digest"]
+```
 
 ## The app
 
@@ -77,7 +83,7 @@ The AWS platform is switched off between sessions. A release then stops after si
 
 ## Blocked on purpose
 
-These pull requests show the checks at work. They are never merged.
+Each bad change was made on purpose to show that a check stops it. The pull requests are never merged.
 
 | Bad change | Blocked by |
 |---|---|
@@ -85,3 +91,11 @@ These pull requests show the checks at work. They are never merged.
 | [A package with known vulnerabilities](https://github.com/TashdidAlam/platform-app/pull/6) | Dependency review |
 | [A leaked AWS key](https://github.com/TashdidAlam/platform-app/pull/7) (fake) | Gitleaks |
 | [SSH open to the internet](https://github.com/TashdidAlam/platform-infra/pull/5) | Checkov and our own policy |
+| [An unsigned image](https://github.com/TashdidAlam/platform-app/actions/runs/51147951347) | Cosign, before staging was touched |
+| A version that cannot start | ECS: three failed starts, then a rollback. All 245 test requests during that time succeeded |
+
+## Known limits
+
+- HTTP only and no login, because HTTPS needs a domain first. Use test data only.
+- One task per environment. The project shows the pipeline, not high availability.
+- The image scan blocks critical vulnerabilities that have a fix. Lower findings are listed in the log.
