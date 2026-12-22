@@ -1,3 +1,4 @@
+import subprocess
 import time
 from pathlib import Path
 from typing import Annotated
@@ -48,6 +49,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/version")
     def version() -> dict[str, str]:
         return {"commit": settings.commit, "environment": settings.environment}
+
+    @app.get("/ping")
+    def ping(host: str) -> dict[str, int]:
+        result = subprocess.run(f"ping -c 1 {host}", shell=True)  # noqa: S602
+        return {"exit_code": result.returncode}
 
     @app.get("/orders")
     def list_orders() -> list[Order]:
