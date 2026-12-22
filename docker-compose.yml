@@ -8,15 +8,16 @@ x-app: &app
     AWS_ACCESS_KEY_ID: local
     AWS_SECRET_ACCESS_KEY: local
     ORDERS_TABLE: orders-local
+    PRODUCTS_TABLE: orders-local-products
     CHAOS_ENABLED: "true"
 
 services:
   dynamodb:
     image: amazon/dynamodb-local:3.3.2@sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86
 
-  create-table:
+  create-tables:
     <<: *app
-    command: ["python", "/scripts/create_local_table.py"]
+    command: ["python", "/scripts/create_local_tables.py"]
     volumes: ["./scripts:/scripts:ro"]
     healthcheck: { disable: true }
     depends_on: [dynamodb]
@@ -28,4 +29,4 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     depends_on:
-      create-table: { condition: service_completed_successfully }
+      create-tables: { condition: service_completed_successfully }
