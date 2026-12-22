@@ -1,0 +1,98 @@
+name: Deploy
+description: Verify the signature of an image and run it in one environment
+
+inputs:
+  account-id:
+    description: AWS account ID
+    required: true
+  environment:
+    description: staging or production
+    required: true
+  digest:
+    description: Image digest; empty means the newest release
+    default: ""
+
+outputs:
+  deployed:
+    description: "false when the platform layer is switched off"
+    value: ${{ steps.target.outputs.found }}
+  digest:
+    description: Digest of the deployed image
+    value: ${{ steps.image.outputs.digest }}
+  url:
+    description: Public URL of the environment
+    value: ${{ steps.target.outputs.url }}
+
+runs:
+  using: composite
+  steps:
+    - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+      with:
+        aws-region: us-east-1
+        role-to-assume: arn:aws:iam::${{ inputs.account-id }}:role/aws-ai-platform-app-deploy-${{ inputs.environment }}
+    - name: Find the environment
+      id: target
+      shell: bash
+      env:
+        ENVIRONMENT: ${{ inputs.environment }}
+      run: |
+        prefix="/platform/$ENVIRONMENT"
+        parameters=$(aws ssm get-parameters --names "$prefix/cluster" "$prefix/service" "$prefix/url" --query Parameters)
+        if [ "$(jq length <<< "$parameters")" -ne 3 ]; then
+          echo "::warning::The platform layer is off, so nothing was deployed to $ENVIRONMENT"
+          echo "found=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        jq -r '.[] | "\(.Name | split("/") | last)=\(.Value)"' <<< "$parameters" >> "$GITHUB_OUTPUT"
+        echo "found=true" >> "$GITHUB_OUTPUT"
+    - name: Find the image
+      id: image
+      if: steps.target.outputs.found == 'true'
+      shell: bash
+      env:
+        DIGEST: ${{ inputs.digest }}
+      run: |
+        if [ -z "$DIGEST" ]; then
+          DIGEST=$(aws ecr describe-images --repository-name platform-app --filter tagStatus=TAGGED \
+            --query 'sort_by(imageDetails, &imagePushedAt)[-1].imageDigest' --output text)
+        fi
+        tag=$(aws ecr describe-images --repository-name platform-app --image-ids "imageDigest=$DIGEST" \
+          --query 'imageDetails[0].imageTags[0]' --output text)
+        echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+        echo "commit=${tag%%-*}" >> "$GITHUB_OUTPUT"
+    - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+      if: steps.target.outputs.found == 'true'
+    - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      if: steps.target.outputs.found == 'true'
+    - name: Verify the signature
+      if: steps.target.outputs.found == 'true'
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.account-id }}.dkr.ecr.us-east-1.amazonaws.com/platform-app@${{ steps.image.outputs.digest }}
+      run: >
+        cosign verify
+        --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main"
+        --certificate-oidc-issuer https://token.actions.githubusercontent.com
+        "$IMAGE" > /dev/null
+    - name: Update the service
+      if: steps.target.outputs.found == 'true'
+      shell: bash
+      env:
+        CLUSTER: ${{ steps.target.outputs.cluster }}
+        SERVICE: ${{ steps.target.outputs.service }}
+        IMAGE: ${{ inputs.account-id }}.dkr.ecr.us-east-1.amazonaws.com/platform-app@${{ steps.image.outputs.digest }}
+      run: bash "$GITHUB_ACTION_PATH/deploy.sh"
+    - name: Smoke test
+      if: steps.target.outputs.found == 'true'
+      shell: bash
+      env:
+        URL: ${{ steps.target.outputs.url }}
+        COMMIT: ${{ steps.image.outputs.commit }}
+      run: |
+        running=$(curl --silent --show-error --fail --retry 10 --retry-delay 3 --retry-all-errors "$URL/version" | jq -r .commit)
+        if [ "$running" != "$COMMIT" ]; then
+          echo "::error::Expected commit $COMMIT, but $running is running"
+          exit 1
+        fi
+        curl --silent --show-error --fail --output /dev/null "$URL/summary"
+        echo "Commit \`$COMMIT\` is running at $URL" >> "$GITHUB_STEP_SUMMARY"
