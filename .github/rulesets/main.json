@@ -25,7 +25,8 @@
         "required_status_checks": [
           { "context": "Unit tests" },
           { "context": "Secret scan" },
-          { "context": "Dependency review" }
+          { "context": "Dependency review" },
+          { "context": "Image / Build and scan" }
         ]
       }
     },

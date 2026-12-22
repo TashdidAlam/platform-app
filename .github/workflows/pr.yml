@@ -55,3 +55,7 @@ jobs:
         with:
           fail-on-severity: moderate
           show-patched-versions: true
+
+  image:
+    name: Image
+    uses: ./.github/workflows/image.yml
