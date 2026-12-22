@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Orders</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Orders</h1>
+        <p id="version"></p>
+      </header>
+      <form id="order-form">
+        <label>Item <input name="item" maxlength="100" required></label>
+        <label>Quantity <input name="quantity" type="number" min="1" max="1000" value="1" required></label>
+        <button>Add order</button>
+      </form>
+      <p id="message" role="status"></p>
+      <table>
+        <thead><tr><th>Item</th><th>Quantity</th><th>Created</th></tr></thead>
+        <tbody id="orders"></tbody>
+      </table>
+    </main>
+  </body>
+</html>
